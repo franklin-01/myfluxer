@@ -11,6 +11,7 @@ import {SudoModeMiddleware} from '@app/api/middleware/SudoModeMiddleware';
 import {RateLimitConfigs} from '@app/api/RateLimitConfig';
 import type {HonoApp} from '@app/api/types/HonoEnv';
 import {Validator} from '@app/api/Validator';
+import {MissingPermissionsError} from '@fluxer/errors/src/domains/core/MissingPermissionsError';
 import {SingleCommunityCannotCreateGuildsError} from '@fluxer/errors/src/domains/guild/SingleCommunityCannotCreateGuildsError';
 import {SingleCommunityCannotDeleteError} from '@fluxer/errors/src/domains/guild/SingleCommunityCannotDeleteError';
 import {SingleCommunityCannotLeaveError} from '@fluxer/errors/src/domains/guild/SingleCommunityCannotLeaveError';
@@ -30,6 +31,14 @@ import {
 	GuildResponse,
 	GuildVanityURLResponse,
 } from '@fluxer/schema/src/domains/guild/GuildResponseSchemas';
+
+// When FLUXER_GUILD_CREATOR_TRAIT is set, only users an admin has given that
+// trait (admin panel: user page, traits) can create guilds. Unset keeps the
+// upstream behaviour, where any claimed, email-verified user can.
+function guildCreatorTrait(): string | null {
+	const trait = process.env.FLUXER_GUILD_CREATOR_TRAIT?.trim();
+	return trait ? trait : null;
+}
 
 export function GuildBaseController(app: HonoApp) {
 	app.post(
@@ -52,6 +61,10 @@ export function GuildBaseController(app: HonoApp) {
 			const policy = await ctx.get('instanceConfigRepository').getInstancePolicyConfig();
 			if (policy.single_community_enabled) {
 				throw new SingleCommunityCannotCreateGuildsError();
+			}
+			const creatorTrait = guildCreatorTrait();
+			if (creatorTrait && !user.traits.has(creatorTrait)) {
+				throw new MissingPermissionsError();
 			}
 			if (!user.isUnclaimedAccount()) {
 				requireEmailVerified(user, 'guild_creation');
